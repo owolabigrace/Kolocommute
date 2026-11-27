@@ -1,0 +1,30 @@
+{
+  "cli": { "version": ">= 16.0.0", "appVersionSource": "remote" },
+  "build": {
+    "development": {
+      "developmentClient": true,
+      "distribution": "internal",
+      "android": { "buildType": "apk" },
+      "env": { "EXPO_PUBLIC_API_MODE": "mock" }
+    },
+    "preview": {
+      "distribution": "internal",
+      "android": { "buildType": "apk" },
+      "env": {
+        "EXPO_PUBLIC_API_MODE": "live",
+        "EXPO_PUBLIC_API_URL": "https://REPLACE-WITH-BACKEND-URL",
+        "EXPO_PUBLIC_FUNDING_URL": "https://REPLACE-WITH-FUNDING-PAGE/fund",
+        "EXPO_PUBLIC_DAPP_URI": "https://REPLACE-WITH-DAPP-URL"
+      }
+    },
+    "demo-mock": {
+      "extends": "preview",
+      "env": { "EXPO_PUBLIC_API_MODE": "mock" }
+    },
+    "production": {
+      "android": { "buildType": "app-bundle" },
+      "autoIncrement": true
+    }
+  },
+  "submit": { "production": {} }
+}

@@ -1,0 +1,49 @@
+# Default owners for anything not listed below
+* @fullstack-1 @fullstack-2
+
+# Mobile app: passenger flow, QR display and scan, wallet connect — Full-stack #1
+KoloCommute-Mobile/src/app/(passenger)/ @fullstack-1
+KoloCommute-Mobile/src/app/connect.tsx @fullstack-1
+KoloCommute-Mobile/src/app/role.tsx @fullstack-1
+KoloCommute-Mobile/src/app/index.tsx @fullstack-1
+KoloCommute-Mobile/src/app/_layout.tsx @fullstack-1
+KoloCommute-Mobile/src/components/QrTicket.tsx @fullstack-1
+KoloCommute-Mobile/src/components/Screen.tsx @fullstack-1
+KoloCommute-Mobile/src/components/Button.tsx @fullstack-1
+KoloCommute-Mobile/src/components/AppText.tsx @fullstack-1
+KoloCommute-Mobile/src/components/Amount.tsx @fullstack-1
+KoloCommute-Mobile/src/components/Icon.tsx @fullstack-1
+KoloCommute-Mobile/src/components/Notice.tsx @fullstack-1
+KoloCommute-Mobile/src/components/StripeBand.tsx @fullstack-1
+KoloCommute-Mobile/src/components/StatusPill.tsx @fullstack-1
+KoloCommute-Mobile/src/components/TxRow.tsx @fullstack-1
+KoloCommute-Mobile/src/components/DetailRow.tsx @fullstack-1
+KoloCommute-Mobile/src/hooks/ @fullstack-1
+KoloCommute-Mobile/src/wallet/ @fullstack-1
+KoloCommute-Mobile/src/theme/ @fullstack-1
+KoloCommute-Mobile/src/state/ @fullstack-1
+
+# Backend API and driver side (dashboard, scanner, history) — Full-stack #2
+KoloCommute-Mobile/src/app/(driver)/ @fullstack-2
+KoloCommute-Mobile/src/api/ @fullstack-2
+
+# Solana settlement logic, verification, receipt data — Blockchain engineer
+KoloCommute-Mobile/src/lib/qr.ts @blockchain-engineer
+KoloCommute-Mobile/src/lib/auth.ts @blockchain-engineer
+KoloCommute-Mobile/src/lib/keys.ts @blockchain-engineer
+KoloCommute-Mobile/src/lib/money.ts @blockchain-engineer
+KoloCommute-Mobile/src/app/receipt/ @blockchain-engineer
+
+# EAS/APK build pipeline, env config, demo fallback — DevOps
+KoloCommute-Mobile/eas.json @devops
+KoloCommute-Mobile/app.json @devops
+KoloCommute-Mobile/.env.example @devops
+KoloCommute-Mobile/.gitignore @devops
+KoloCommute-Mobile/plugins/ @devops
+
+# Shared docs — all
+KoloCommute-Mobile/docs/ @fullstack-1 @fullstack-2 @blockchain-engineer @devops
+KoloCommute-Mobile/AGENTS.md @fullstack-1 @fullstack-2 @blockchain-engineer @devops
+KoloCommute-Mobile/README.md @fullstack-1 @fullstack-2 @blockchain-engineer @devops
+KoloCommute-Mobile/tsconfig.json @fullstack-1 @fullstack-2
+KoloCommute-Mobile/package.json @fullstack-1 @fullstack-2
