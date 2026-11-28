@@ -15,8 +15,8 @@
         "EXPO_PUBLIC_API_URL": "https://kolocommute-api.fly.dev",
         "EXPO_PUBLIC_API_KEY": "2185901f4fe6015a86eb36406f28aed55723aa244ccc786e",
         "EXPO_PUBLIC_SOLANA_CLUSTER": "devnet",
-        "EXPO_PUBLIC_FUNDING_URL": "https://REPLACE-WITH-FUNDING-PAGE/fund",
-        "EXPO_PUBLIC_DAPP_URI": "https://REPLACE-WITH-DAPP-URL"
+        "EXPO_PUBLIC_FUNDING_URL": "https://kolocommute-api.fly.dev/fund",
+        "EXPO_PUBLIC_DAPP_URI": "https://kolocommute-api.fly.dev"
       }
     },
     "demo-mock": {

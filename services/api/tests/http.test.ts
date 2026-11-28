@@ -85,3 +85,46 @@ test('the top-up endpoint needs the operator key, which never ships in the app',
     await s.close();
   }
 });
+
+test('the public web surface answers without the app key', async () => {
+  const wallet = 'CaF4ktUVa6UxrtfKtVKwXEKBFxnVGQ7PugUn14aJMt6k';
+  const s = await serve({ apiKey: 'app-key', topupKey: 'operator-only' });
+  try {
+    // A wallet opening the dapp URI, and a browser opening the funding link, carry no bearer key.
+    const root = await fetch(`${s.url}/`);
+    assert.equal(root.status, 200);
+    assert.match(root.headers.get('content-type') ?? '', /text\/html/);
+
+    const ico = await fetch(`${s.url}/favicon.ico`);
+    assert.equal(ico.status, 200, 'the consent screen resolves the icon relative to the dapp uri');
+    assert.equal(ico.headers.get('content-type'), 'image/png');
+
+    const fund = await fetch(`${s.url}/fund?to=${wallet}`);
+    assert.equal(fund.status, 200);
+    assert.ok((await fund.text()).includes(wallet), 'the page must name the pass it will credit');
+  } finally {
+    await s.close();
+  }
+});
+
+test('crediting from the funding page needs the operator key, not the app key', async () => {
+  const wallet = 'CaF4ktUVa6UxrtfKtVKwXEKBFxnVGQ7PugUn14aJMt6k';
+  const s = await serve({ apiKey: 'app-key', topupKey: 'operator-only' });
+  const credit = (key: string, amount = '5000000') =>
+    fetch(`${s.url}/fund/credit`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ wallet, amount, key }),
+    });
+  try {
+    assert.equal((await credit('')).status, 403);
+    assert.equal((await credit('app-key')).status, 403, 'the APK-embedded key must not mint balance');
+    const ok = await credit('operator-only');
+    assert.equal(ok.status, 200);
+    assert.equal(((await ok.json()) as { balance: string }).balance, '5000000');
+    // An absurd amount is refused, so a slip of the keyboard cannot mint a fortune.
+    assert.equal((await credit('operator-only', '99999999999')).status, 400);
+  } finally {
+    await s.close();
+  }
+});

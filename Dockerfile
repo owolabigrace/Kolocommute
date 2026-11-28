@@ -19,6 +19,8 @@ RUN cd services/api && npm ci --omit=dev --no-audit --no-fund
 # Only the three source trees the service actually imports.
 COPY KoloCommute-Mobile/src/lib       KoloCommute-Mobile/src/lib
 COPY KoloCommute-Mobile/src/api/types.ts KoloCommute-Mobile/src/api/types.ts
+# The wallet consent screen resolves the app icon relative to EXPO_PUBLIC_DAPP_URI, which points here.
+COPY KoloCommute-Mobile/assets/icon.png KoloCommute-Mobile/assets/icon.png
 COPY packages/settlement/src          packages/settlement/src
 COPY services/api/src                 services/api/src
 

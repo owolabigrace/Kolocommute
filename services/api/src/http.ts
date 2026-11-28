@@ -6,6 +6,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import { timingSafeEqual } from 'node:crypto';
 import { HttpError, type Service } from './service.js';
 import { makeAuthGate, makeRateLimiter } from './guard.js';
+import { checkOperatorKey, fundPage, landingPage, sendIcon } from './web.js';
 
 const MAX_BODY = 16 * 1024; // an authorization is ~270 bytes; anything near this is abuse
 
@@ -23,6 +24,11 @@ async function readJson(req: IncomingMessage): Promise<unknown> {
   } catch {
     throw new HttpError(400, 'bad_json', 'Request body is not valid JSON.');
   }
+}
+
+function html(res: ServerResponse, body: string) {
+  res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'content-length': Buffer.byteLength(body) });
+  res.end(body);
 }
 
 function send(res: ServerResponse, status: number, body: unknown) {
@@ -58,6 +64,28 @@ export function createApp(svc: Service, opts: { allowDevEndpoints?: boolean; api
     if (m === 'GET' && path === '/health') return send(res, 200, { ok: true });
 
     rateLimit(req);
+
+    // Public web surface: these answer EXPO_PUBLIC_DAPP_URI and EXPO_PUBLIC_FUNDING_URL, so they are
+    // reached by a wallet and a browser, neither of which carries the app's bearer key. Rate limited
+    // above, but deliberately outside the key gate.
+    if (m === 'GET' && (path === '/' || path === '/index.html')) return html(res, landingPage());
+    if (m === 'GET' && (path === '/favicon.ico' || path === '/favicon.png')) return sendIcon(res);
+    if (m === 'GET' && path === '/fund') return html(res, fundPage(url.searchParams.get('to') ?? ''));
+    if (m === 'POST' && path === '/fund/credit') {
+      const b = (await readJson(req)) as Record<string, unknown>;
+      // Guarded by the operator key alone. The bearer key is not accepted: it is inside the APK, so it
+      // would let anyone who installed the app mint themselves balance from this page.
+      if (!checkOperatorKey(str(b.key), opts.topupKey)) {
+        throw new HttpError(403, 'forbidden', 'That operator key is not right.');
+      }
+      const amount = BigInt(str(b.amount) || '0');
+      if (amount <= 0n || amount > 1_000_000_000n) throw new HttpError(400, 'bad_amount', 'Amount out of range.');
+      const wallet = str(b.wallet);
+      if (!/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(wallet)) throw new HttpError(400, 'bad_wallet', 'That is not a wallet address.');
+      svc.credit(wallet, amount, 'Demo');
+      return send(res, 200, svc.getPass(wallet));
+    }
+
     requireKey(req);
 
     // POST /v1/devices
