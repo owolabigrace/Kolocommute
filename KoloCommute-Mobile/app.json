@@ -46,6 +46,17 @@
           "imageWidth": 200
         }
       ]
-    ]
+    ],
+    "extra": {
+      "router": {
+        "asyncRoutes": {
+          "web": true
+        }
+      },
+      "eas": {
+        "projectId": "71d02587-b91f-4e4b-bada-1de34c1cd098"
+      }
+    },
+    "owner": "abdol164"
   }
 }
