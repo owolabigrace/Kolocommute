@@ -4,7 +4,13 @@ export interface SettlementConfig {
   /** HTTP RPC endpoint, e.g. https://api.devnet.solana.com */
   rpcUrl: string;
   /** WebSocket RPC endpoint, used to await confirmation, e.g. wss://api.devnet.solana.com */
-  rpcSubscriptionsUrl: string;
+  /**
+   * Unused since settlement moved from a WebSocket subscription to polling getSignatureStatuses.
+   * Kept because a durable-nonce path would want it back, and because dropping it from the type would
+   * break anyone already setting it. Optional on purpose: the service must not refuse to start over a
+   * value it never reads.
+   */
+  rpcSubscriptionsUrl?: string;
   /**
    * The USDC mint. Deliberately has NO default: a wrong mint moves the wrong asset, so it must be stated.
    * Mainnet USDC is widely published as EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v — verify it against a
@@ -41,7 +47,7 @@ export function settlementConfigFromEnv(env: NodeJS.ProcessEnv = process.env): S
 
   return {
     rpcUrl: required(env, 'KOLO_RPC_URL'),
-    rpcSubscriptionsUrl: required(env, 'KOLO_RPC_WS_URL'),
+    ...(env.KOLO_RPC_WS_URL ? { rpcSubscriptionsUrl: env.KOLO_RPC_WS_URL } : {}),
     usdcMint: required(env, 'KOLO_USDC_MINT'),
     decimals,
     custodySecretKey: parseSecretKey(raw),

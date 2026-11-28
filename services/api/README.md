@@ -75,6 +75,10 @@ The token still comes from a mint we created, not Circle's USDC; see `packages/s
 | `PORT` | `8787` | listen port |
 | `KOLO_DB` | `kolo.sqlite` | SQLite file; `:memory:` for throwaway runs |
 | `KOLO_SETTLEMENT` | fake | `solana` for the real chain path |
+| `KOLO_RPC_URL` | — | required when settlement is `solana` |
+| `KOLO_RPC_WS_URL` | — | **no longer used.** Settlement confirms by polling, not a subscription |
+| `KOLO_API_KEY` | unset | bearer token for /v1; unset means the gate is off |
+| `KOLO_TOPUP_KEY` | unset | operator key for /fund/credit; never ships in the app |
 | `KOLO_FAKE_CUSTODY` | `1000000000` | fake custody float, minor units |
 | `KOLO_DEV_ENDPOINTS` | off | `1` enables `POST /v1/dev/topup` |
 
