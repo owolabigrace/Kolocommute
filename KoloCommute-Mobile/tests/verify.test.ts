@@ -144,10 +144,13 @@ test('device auth: keys that are not 32 bytes are refused', () => {
   assert.deepEqual(res, { ok: false, reason: 'malformed' });
 });
 
+const DRIVER = toBase58(nacl.sign.keyPair().publicKey);
+const ROUTE = 'yaba-oshodi';
+
 test('QR: clock skew is forgiven on the expiry edge', () => {
   const r = rider();
   const t = Date.now();
-  const { payload } = createQr({ wallet: r.address, keys: r.device, now: t, ttlMs: 120_000 });
+  const { payload } = createQr({ wallet: r.address, driver: DRIVER, routeId: ROUTE, keys: r.device, now: t, ttlMs: 120_000 });
   const opts = { registeredDeviceKey: r.deviceKey };
 
   // a rider whose phone runs slightly behind the server still boards
@@ -167,15 +170,15 @@ test('QR: a validly signed but over-long ticket is refused', () => {
   const opts = { registeredDeviceKey: r.deviceKey, now: t };
 
   // a phone whose clock runs an hour fast: the signature is genuine, the window is not acceptable
-  const fast = createQr({ wallet: r.address, keys: r.device, now: t + 3_600_000, ttlMs: 120_000 }).payload;
+  const fast = createQr({ wallet: r.address, driver: DRIVER, routeId: ROUTE, keys: r.device, now: t + 3_600_000, ttlMs: 120_000 }).payload;
   assert.deepEqual(verifyQr(fast, opts), { ok: false, reason: 'ttl_too_long' });
 
   // a tampered client asking for a week-long ticket
-  const greedy = createQr({ wallet: r.address, keys: r.device, now: t, ttlMs: 7 * 24 * 3_600_000 }).payload;
+  const greedy = createQr({ wallet: r.address, driver: DRIVER, routeId: ROUTE, keys: r.device, now: t, ttlMs: 7 * 24 * 3_600_000 }).payload;
   assert.deepEqual(verifyQr(greedy, opts), { ok: false, reason: 'ttl_too_long' });
 
   // the honest 120 s ticket sits well inside the ceiling
-  const honest = createQr({ wallet: r.address, keys: r.device, now: t, ttlMs: 120_000 }).payload;
+  const honest = createQr({ wallet: r.address, driver: DRIVER, routeId: ROUTE, keys: r.device, now: t, ttlMs: 120_000 }).payload;
   assert.ok(honest.expiresAt - t < QR_MAX_TTL_MS);
   assert.deepEqual(verifyQr(honest, opts), { ok: true });
 });
@@ -185,7 +188,7 @@ test('QR: a wrong device is rejected before any time check', () => {
   const thief = nacl.sign.keyPair();
   const t = Date.now();
   // over-long AND signed by the wrong phone: the device mismatch is the reason reported
-  const payload = createQr({ wallet: r.address, keys: thief, now: t + 3_600_000, ttlMs: 120_000 }).payload;
+  const payload = createQr({ wallet: r.address, driver: DRIVER, routeId: ROUTE, keys: thief, now: t + 3_600_000, ttlMs: 120_000 }).payload;
   assert.deepEqual(verifyQr(payload, { registeredDeviceKey: r.deviceKey, now: t }), {
     ok: false,
     reason: 'wrong_device',
@@ -212,9 +215,8 @@ test('mock: every record it produces is flagged simulated, so none can claim pro
   const r = rider();
   await api.registerDevice(registration(r));
   api.demoTopUp(r.address, 5_000_000n);
-  const qr = createQr({ wallet: r.address, keys: r.device, now: Date.now(), ttlMs: 120_000 }).text;
-  const driver = toBase58(nacl.sign.keyPair().publicKey);
-  await api.createCharge({ qr, routeId: 'yaba-oshodi', driverWallet: driver, idempotencyKey: 'n1' });
+  const qr = createQr({ wallet: r.address, driver: DRIVER, routeId: ROUTE, keys: r.device, now: Date.now(), ttlMs: 120_000 }).text;
+  await api.createCharge({ authorization: qr, idempotencyKey: 'n1' });
 
   const items = await api.listTransactions(r.address);
   assert.ok(items.length >= 2);
@@ -238,8 +240,9 @@ test('mock: a rejected charge leaves the rider QR usable', async () => {
   await api.registerDevice(registration(r));
   api.demoTopUp(r.address, 100_000n); // 0.10 USDC; campus-shuttle costs 0.15
 
-  const qr = createQr({ wallet: r.address, keys: r.device, now: Date.now(), ttlMs: 120_000 }).text;
-  const body = { qr, routeId: 'campus-shuttle', driverWallet: driver, idempotencyKey: 'same-nonce' };
+  // campus-shuttle costs 0.15; the route the rider signed is the route that gets charged.
+  const qr = createQr({ wallet: r.address, driver, routeId: 'campus-shuttle', keys: r.device, now: Date.now(), ttlMs: 120_000 }).text;
+  const body = { authorization: qr, idempotencyKey: 'same-nonce' };
 
   await assert.rejects(
     api.createCharge(body),

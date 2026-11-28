@@ -62,10 +62,9 @@ export interface RegisterDeviceRequest {
 }
 
 export interface ChargeRequest {
-  /** Raw text of the scanned QR (kolo1.…) */
-  qr: string;
-  routeId: string;
-  driverWallet: string;
+  /** The rider's signed payment authorization (kolo2.…). It names the driver and route; the fare is derived server-side. */
+  authorization: string;
+  /** Use the authorization's nonce, so a retry can never double-charge. */
   idempotencyKey: string;
 }
 
@@ -117,15 +116,15 @@ export function failureMessage(reason: FailureReason | undefined): string {
     case 'insufficient_balance':
       return 'Not enough balance on this pass.';
     case 'qr_expired':
-      return 'This QR code expired. Ask the rider to open Pay again.';
+      return 'This payment took too long to confirm. Scan the sticker again.';
     case 'qr_replayed':
-      return 'This QR code was already used. Ask the rider for a fresh one.';
+      return 'This payment was already sent. Check your receipts before paying again.';
     case 'qr_invalid':
-      return 'This QR code could not be verified.';
+      return 'This payment could not be verified. Scan the sticker again.';
     case 'unknown_pass':
-      return 'No pass found for this rider.';
+      return 'No pass found. Link this phone to your pass first.';
     case 'unknown_route':
-      return 'That route is no longer available. Pick another.';
+      return 'This route is not available. Ask the driver for a new sticker.';
     case 'settlement_failed':
       return 'The payment could not be settled. The rider was not charged.';
     default:

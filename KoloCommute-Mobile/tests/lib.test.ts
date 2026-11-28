@@ -4,6 +4,7 @@ import nacl from 'tweetnacl';
 import { fromBase58, fromBase64Url, toBase58, toBase64Url } from '../src/lib/encoding';
 import { formatNgn, formatUsdc, parseUsdc } from '../src/lib/money';
 import { QR_SKEW_MS, createQr, parseQr, serializeQr, verifyQr } from '../src/lib/qr';
+import { createSticker, parseSticker } from '../src/lib/sticker';
 import { deviceAuthMessage, extractSignature } from '../src/lib/auth';
 import { utf8 } from '../src/lib/encoding';
 
@@ -57,14 +58,18 @@ function setup() {
   const wallet = nacl.sign.keyPair();
   const device = nacl.sign.keyPair();
   const walletAddress = toBase58(wallet.publicKey);
-  return { wallet, device, walletAddress, deviceKey: toBase64Url(device.publicKey) };
+  const driver = toBase58(nacl.sign.keyPair().publicKey);
+  return { wallet, device, walletAddress, driver, routeId: 'yaba-oshodi', deviceKey: toBase64Url(device.publicKey) };
 }
 
 test('QR: create, serialize, parse, verify', () => {
   const s = setup();
   const now = 1_700_000_000_000;
-  const { text } = createQr({ wallet: s.walletAddress, keys: s.device, now, ttlMs: 120_000 });
-  assert.ok(text.length < 260, `QR text is ${text.length} chars; keep it scannable`);
+  const { text } = createQr({ wallet: s.walletAddress, driver: s.driver, routeId: s.routeId, keys: s.device, now, ttlMs: 120_000 });
+  // No length budget on the authorization any more: it travels in the charge request body, not through a
+  // camera. Adding the driver and route pushed it past the old 260-char scannability limit, and that limit
+  // now belongs to the sticker below -- which is the only thing anyone points a lens at.
+  assert.ok(text.startsWith('kolo2.'));
   const parsed = parseQr(text);
   assert.ok(parsed.ok);
   if (!parsed.ok) return;
@@ -75,7 +80,7 @@ test('QR: create, serialize, parse, verify', () => {
 test('QR: rejects expiry, tampering, wrong device, junk', () => {
   const s = setup();
   const now = 1_700_000_000_000;
-  const { payload } = createQr({ wallet: s.walletAddress, keys: s.device, now, ttlMs: 120_000 });
+  const { payload } = createQr({ wallet: s.walletAddress, driver: s.driver, routeId: s.routeId, keys: s.device, now, ttlMs: 120_000 });
   // exactly at expiry, with no skew allowance: rejected
   assert.deepEqual(verifyQr(payload, { now: now + 120_000, registeredDeviceKey: s.deviceKey, skewMs: 0 }), { ok: false, reason: 'expired' });
   // past the default skew tolerance: rejected too (the tolerance itself is covered in verify.test.ts)
@@ -93,12 +98,29 @@ test('QR: rejects expiry, tampering, wrong device, junk', () => {
   // device key not the one registered for that wallet
   assert.deepEqual(verifyQr(payload, { now, registeredDeviceKey: other.deviceKey }), { ok: false, reason: 'wrong_device' });
   // an attacker signing with their own key but claiming the victim's device key
-  const forged = createQr({ wallet: s.walletAddress, keys: { publicKey: s.device.publicKey, secretKey: nacl.sign.keyPair().secretKey }, now, ttlMs: 1000 });
+  const forged = createQr({ wallet: s.walletAddress, driver: s.driver, routeId: s.routeId, keys: { publicKey: s.device.publicKey, secretKey: nacl.sign.keyPair().secretKey }, now, ttlMs: 1000 });
   assert.equal(verifyQr(forged.payload, { now, registeredDeviceKey: s.deviceKey }).ok, false);
 
   assert.deepEqual(parseQr('https://example.com'), { ok: false, reason: 'not_kolocommute' });
-  assert.deepEqual(parseQr('kolo1.only.three.parts'), { ok: false, reason: 'malformed' });
-  assert.deepEqual(parseQr('kolo1.!!!.a.b.1.c'), { ok: false, reason: 'malformed' });
+  assert.deepEqual(parseQr('kolo2.only.three.parts'), { ok: false, reason: 'malformed' });
+  // eight parts, so it reaches the field checks: the wallet is junk
+  assert.deepEqual(parseQr('kolo2.!!!.a.b.c.d.1.e'), { ok: false, reason: 'malformed' });
+  // a kolo1 payload from the old rider-displayed flow is not a payment authorization at all
+  assert.deepEqual(parseQr('kolo1.a.b.c.1.d'), { ok: false, reason: 'not_kolocommute' });
+});
+
+test('sticker: the printed code stays small enough to scan across a bus', () => {
+  const s = setup();
+  const text = createSticker({ driver: s.driver, routeId: s.routeId });
+  // This one IS read by a camera, often a cheap one in bad light, from a seat away. Keeping it short keeps
+  // the QR's module count low, which is what makes it readable at distance.
+  assert.ok(text.length < 120, `sticker is ${text.length} chars; keep it scannable`);
+  const parsed = parseSticker(text);
+  assert.ok(parsed.ok);
+  if (!parsed.ok) return;
+  assert.deepEqual(parsed.sticker, { driver: s.driver, routeId: s.routeId });
+  // an authorization is not a sticker, and vice versa: the prefixes keep them apart
+  assert.equal(parseSticker(createQr({ wallet: s.walletAddress, driver: s.driver, routeId: s.routeId, keys: s.device, now: Date.now(), ttlMs: 1000 }).text).ok, false);
 });
 
 test('device authorization: message is bound to wallet + device, signature normalization', () => {

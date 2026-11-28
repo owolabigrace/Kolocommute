@@ -21,8 +21,9 @@ async function register(api: MockBackend, r: ReturnType<typeof rider>) {
 }
 
 const driver = toBase58(nacl.sign.keyPair().publicKey);
-const qrFor = (r: ReturnType<typeof rider>, now = Date.now(), ttl = 120_000) =>
-  createQr({ wallet: r.address, keys: r.device, now, ttlMs: ttl }).text;
+// The route is inside the signature now, so it is an argument here rather than a loose request field.
+const qrFor = (r: ReturnType<typeof rider>, routeId = 'yaba-oshodi', now = Date.now(), ttl = 120_000) =>
+  createQr({ wallet: r.address, driver, routeId, keys: r.device, now, ttlMs: ttl }).text;
 
 async function rejects(p: Promise<unknown>, reason: string) {
   await assert.rejects(p, (e: unknown) => e instanceof ApiError && e.reason === reason);
@@ -45,7 +46,7 @@ test('happy path: top up, scan, charge, confirm, driver sees it', async () => {
   api.demoTopUp(r.address, 5_000_000n);
   assert.equal((await api.getPass(r.address)).balance, '5000000');
 
-  const charge = await api.createCharge({ qr: qrFor(r), routeId: 'yaba-oshodi', driverWallet: driver, idempotencyKey: 'k1' });
+  const charge = await api.createCharge({ authorization: qrFor(r, 'yaba-oshodi'), idempotencyKey: 'k1' });
   assert.equal(charge.status, 'pending');
   assert.equal(charge.amount, '300000');
   assert.equal((await api.getPass(r.address)).balance, '4700000');
@@ -69,24 +70,24 @@ test('replay, expiry, insufficient balance, unknown pass, idempotency', async ()
   await register(api, r);
   api.demoTopUp(r.address, 400_000n);
 
-  const qr = qrFor(r);
-  const first = await api.createCharge({ qr, routeId: 'campus-shuttle', driverWallet: driver, idempotencyKey: 'a' });
+  const qr = qrFor(r, 'campus-shuttle');
+  const first = await api.createCharge({ authorization: qr, idempotencyKey: 'a' });
   // same idempotency key returns the same charge, no double spend
-  const again = await api.createCharge({ qr, routeId: 'campus-shuttle', driverWallet: driver, idempotencyKey: 'a' });
+  const again = await api.createCharge({ authorization: qr, idempotencyKey: 'a' });
   assert.equal(again.id, first.id);
   assert.equal((await api.getPass(r.address)).balance, '250000');
   // same QR, new idempotency key = replay
-  await rejects(api.createCharge({ qr, routeId: 'campus-shuttle', driverWallet: driver, idempotencyKey: 'b' }), 'qr_replayed');
+  await rejects(api.createCharge({ authorization: qr, idempotencyKey: 'b' }), 'qr_replayed');
   // expired
-  await rejects(api.createCharge({ qr: qrFor(r, Date.now() - 200_000), routeId: 'campus-shuttle', driverWallet: driver, idempotencyKey: 'c' }), 'qr_expired');
+  await rejects(api.createCharge({ authorization: qrFor(r, 'campus-shuttle', Date.now() - 200_000), idempotencyKey: 'c' }), 'qr_expired');
   // insufficient: 0.25 left, route costs 0.50
-  await rejects(api.createCharge({ qr: qrFor(r), routeId: 'ikorodu-ojota', driverWallet: driver, idempotencyKey: 'd' }), 'insufficient_balance');
+  await rejects(api.createCharge({ authorization: qrFor(r, 'ikorodu-ojota'), idempotencyKey: 'd' }), 'insufficient_balance');
   assert.equal((await api.getPass(r.address)).balance, '250000'); // a rejected charge never debits
   // pass nobody registered
-  await rejects(api.createCharge({ qr: qrFor(rider()), routeId: 'campus-shuttle', driverWallet: driver, idempotencyKey: 'e' }), 'unknown_pass');
+  await rejects(api.createCharge({ authorization: qrFor(rider(), 'campus-shuttle'), idempotencyKey: 'e' }), 'unknown_pass');
   // junk QR, unknown route
-  await rejects(api.createCharge({ qr: 'https://example.com', routeId: 'campus-shuttle', driverWallet: driver, idempotencyKey: 'f' }), 'qr_invalid');
-  await rejects(api.createCharge({ qr: qrFor(r), routeId: 'nope', driverWallet: driver, idempotencyKey: 'g' }), 'unknown_route');
+  await rejects(api.createCharge({ authorization: 'https://example.com', idempotencyKey: 'f' }), 'qr_invalid');
+  await rejects(api.createCharge({ authorization: qrFor(r, 'nope'), idempotencyKey: 'g' }), 'unknown_route');
 });
 
 test('a phone that is not the registered device cannot spend', async () => {
@@ -95,5 +96,5 @@ test('a phone that is not the registered device cannot spend', async () => {
   await register(api, r);
   api.demoTopUp(r.address, 1_000_000n);
   const thief = { ...r, device: nacl.sign.keyPair() };
-  await rejects(api.createCharge({ qr: qrFor(thief), routeId: 'campus-shuttle', driverWallet: driver, idempotencyKey: 'x' }), 'qr_invalid');
+  await rejects(api.createCharge({ authorization: qrFor(thief, 'campus-shuttle'), idempotencyKey: 'x' }), 'qr_invalid');
 });

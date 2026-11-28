@@ -8,7 +8,7 @@ import { mockBackend } from './mock';
 
 let rider: { wallet: nacl.SignKeyPair; device: nacl.SignKeyPair; address: string } | null = null;
 
-export async function demoRiderQr(): Promise<string> {
+export async function demoRiderAuthorization(driver: string, routeId: string): Promise<string> {
   if (!rider) {
     const wallet = nacl.sign.keyPair();
     const device = nacl.sign.keyPair();
@@ -26,5 +26,12 @@ export async function demoRiderQr(): Promise<string> {
   }
   const pass = await mockBackend.getPass(rider.address);
   if (BigInt(pass.balance) < 1_000_000n) mockBackend.demoTopUp(rider.address, 5_000_000n, 'Base');
-  return createQr({ wallet: rider.address, keys: rider.device, now: Date.now(), ttlMs: config.qrTtlMs }).text;
+  return createQr({ wallet: rider.address, driver, routeId, keys: rider.device, now: Date.now(), ttlMs: config.qrTtlMs }).text;
+}
+
+let demoDriver: string | null = null;
+/** Demo-only: a stand-in driver so one phone can show the rider's scan-and-pay without a second device. */
+export function demoDriverWallet(): string {
+  if (!demoDriver) demoDriver = toBase58(nacl.sign.keyPair().publicKey);
+  return demoDriver;
 }

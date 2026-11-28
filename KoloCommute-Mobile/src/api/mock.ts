@@ -1,6 +1,6 @@
 /**
  * In-memory demo backend. It is NOT a stub that always says yes: it verifies the wallet's device-authorization
- * signature, the rider QR signature and expiry, nonce replay, and balance, using the same code the real
+ * signature, the rider's payment-authorization signature and expiry, nonce replay, and balance, using the same code the real
  * backend must implement (lib/qr.ts, lib/auth.ts). Everything it produces is flagged `simulated: true`, so the
  * UI never presents demo data as an on-chain settlement.
  */
@@ -12,6 +12,7 @@ import {
   type Api,
   ApiError,
   type Charge,
+  type ChargeRequest,
   type DriverToday,
   type FailureReason,
   type Pass,
@@ -139,23 +140,24 @@ export class MockBackend implements Api {
     return ROUTES;
   }
 
-  async createCharge(req: { qr: string; routeId: string; driverWallet: string; idempotencyKey: string }): Promise<Charge> {
+  async createCharge(req: ChargeRequest): Promise<Charge> {
     await sleep(this.latencyMs);
     const existing = this.idempotency.get(req.idempotencyKey);
     if (existing) return this.getCharge(existing);
 
-    const route = ROUTES.find((r) => r.id === req.routeId);
     const fail = (reason: FailureReason): never => {
       throw new ApiError('charge_rejected', reason, 422, reason);
     };
-    if (!route) return fail('unknown_route');
-    const parsed = parseQr(req.qr);
+    const parsed = parseQr(req.authorization);
     if (!parsed.ok) return fail('qr_invalid');
     const { payload } = parsed;
+    // The route and driver come from the signed authorization, never from loose request fields.
+    const route = ROUTES.find((r) => r.id === payload.routeId);
     const registered = this.devices.get(payload.wallet);
     if (!registered) return fail('unknown_pass');
     const v = verifyQr(payload, { now: Date.now(), registeredDeviceKey: registered });
     if (!v.ok) return fail(v.reason === 'expired' ? 'qr_expired' : 'qr_invalid');
+    if (!route) return fail('unknown_route');
     if (this.seenNonces.has(payload.nonce)) return fail('qr_replayed');
 
     const fare = toMinor(route.fare);
@@ -175,7 +177,7 @@ export class MockBackend implements Api {
       createdAt: Date.now(),
       confirmAt: Date.now() + 1600, // pretend settlement latency
       passenger: payload.wallet,
-      driver: req.driverWallet,
+      driver: payload.driver,
       routeId: route.id,
       routeName: route.name,
     };
