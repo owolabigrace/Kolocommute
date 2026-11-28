@@ -1,5 +1,7 @@
 node_modules/
 *.log
-.env
-.env.local
+# .env* -- these hold the custody secret key. Match every variant, not just the two we happened
+# to create: .env.localnet slipped past an earlier `.env` + `.env.local` pair.
+.env*
+!.env.example
 .devnet/

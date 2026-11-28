@@ -171,23 +171,32 @@ rate-limits under load and is a poor thing to stand a live demo on.
 `.env` and `.devnet/custody.json` are gitignored. The custody key is a hot key holding play money on a
 test cluster; it must never be reused for anything real.
 
-## Not verified yet
+## Verified
 
-Nothing here has touched a cluster. The fake settlement is fully tested; the real path typechecks against
-the SDK but has never executed. Five things are therefore unproven, and no amount of typechecking reaches
-them: custody ATA derivation against a real account, `TransferChecked` with the configured decimals,
-idempotent ATA creation for a driver holding no token account, confirmation inside the blockhash window,
-and the shape `getSignatureStatuses` returns.
+Run on 2026-11-28 against **public devnet**, and read back from the chain independently rather than
+trusting the script's own report:
 
-**Next step: run `npm run smoke` against any cluster and settle one fare.** A local validator
-(`solana-test-validator`, `KOLO_RPC_URL=http://127.0.0.1:8899`) exercises all five and needs no faucet,
-which is the cheapest way to turn these into known quantities. A public cluster additionally gives an
-explorer link a judge can open -- see "Getting SOL" above for why that part is currently gated.
+- Settlement module: [`2hk67b8B…`](https://explorer.solana.com/tx/2hk67b8BN3GQPUyRXSzHRKigFcxj1pygfXfk6JUDHR8RraqtmYkjefTrBKnQwZmYNgATT71bcucp9NBUosGiXH8J?cluster=devnet)
+- A fare charged through `services/api`: [`3o7QYi3r…`](https://explorer.solana.com/tx/3o7QYi3r6QjMPFKHukWmBpspEnAwnLunDBFzQp7xnbgr5XyMTyc8K6kooTZBGTuBR3JE7wL7kznMYw9puJLNiE73?cluster=devnet)
 
-Also still open:
+Mint `AYhoYgp1NiDFb7B4rVzuaDvbekZ1r8XiX5GeDdmbDsKN`, custody `4xaGd1NWevCDsCXSin5xhN59VY3uu6Qrwk2BB5kU5nTW`.
+The transaction decodes to `createIdempotent` followed by `transferChecked`, `err: null`, and the mint's
+token accounts total exactly the 1,000,000,000 minted — nothing created or lost.
 
-- `prepare()`'s blockhash lives roughly 60-90 seconds. A prepared transfer held longer must be rebuilt. There
-  is no durable-nonce path yet, which is the proper fix if settlement ever needs to survive longer gaps.
-- Idempotency across process restarts is the caller's (`charges.idem_key UNIQUE`). The `reference` map in the
-  fake collapses retries in-process only; the real implementation deliberately keeps no such state.
-- Custody is a single hot key. Fine for a demo; a real deployment wants a separate payout service and limits.
+That closes the five things typechecking could not reach: custody ATA derivation against a real account,
+`TransferChecked` with the configured decimals, idempotent ATA creation for a driver holding no token
+account (both test drivers were fresh wallets), confirmation inside the blockhash window, and the shape
+`getSignatureStatuses` returns.
+
+## Still open
+
+- The mint is **ours**, not Circle's devnet USDC. The token program, ATA derivation and `TransferChecked`
+  behave identically, so this proves the mechanism; it does not prove we can move the real asset. Point
+  `KOLO_USDC_MINT` at Circle's devnet mint, or at mainnet USDC, when that matters.
+- `prepare()`'s blockhash lives roughly 60-90 seconds. A prepared transfer held longer must be rebuilt.
+  There is no durable-nonce path yet, which is the proper fix if settlement ever needs longer gaps.
+- Idempotency across process restarts is the caller's (`charges.idem_key UNIQUE`). The `reference` map in
+  the fake collapses retries in-process only; the real implementation deliberately keeps no such state.
+- Custody is a single hot key. Fine for a demo; a real deployment wants a separate payout service and
+  limits.
+- Nothing has run on **mainnet**, where the transfer moves money that matters.

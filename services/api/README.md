@@ -63,8 +63,10 @@ cd ../../services/api && set -a && . ../../packages/settlement/.env && set +a
 KOLO_SETTLEMENT=solana KOLO_DEV_ENDPOINTS=1 npm start
 ```
 
-It has **not** run against a public cluster, so no receipt yet has a link anyone else can open. That is a
-funding problem, not a code problem.
+Also verified on **public devnet** the same day: a charge through `POST /v1/charges` settled on chain and
+the receipt came back `simulated: false` with a signature anyone can open —
+[`3o7QYi3r…`](https://explorer.solana.com/tx/3o7QYi3r6QjMPFKHukWmBpspEnAwnLunDBFzQp7xnbgr5XyMTyc8K6kooTZBGTuBR3JE7wL7kznMYw9puJLNiE73?cluster=devnet).
+The token still comes from a mint we created, not Circle's USDC; see `packages/settlement/README.md`.
 
 ## Environment
 
