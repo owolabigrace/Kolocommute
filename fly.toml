@@ -35,4 +35,8 @@ primary_region = "jnb"          # Johannesburg: Fly's closest region to Lagos
 
 [[vm]]
   size = "shared-cpu-1x"
-  memory = "512mb"
+  # 512mb OOM-killed the machine mid-charge on 2026-11-28 (exit 137), taking the retry down with it.
+  # The service runs TypeScript through tsx, so esbuild's pipeline and @solana/kit sit in memory for the
+  # life of the process. Compiling to JS ahead of time is the better fix and would let this go back down;
+  # until then this is sized to survive a demo rather than to be frugal.
+  memory = "1gb"

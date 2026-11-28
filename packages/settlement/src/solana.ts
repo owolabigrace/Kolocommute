@@ -10,11 +10,10 @@ import {
   appendTransactionMessageInstructions,
   createKeyPairSignerFromBytes,
   createSolanaRpc,
-  createSolanaRpcSubscriptions,
   createTransactionMessage,
   getSignatureFromTransaction,
   pipe,
-  sendAndConfirmTransactionFactory,
+  sendTransactionWithoutConfirmingFactory,
   setTransactionMessageFeePayerSigner,
   setTransactionMessageLifetimeUsingBlockhash,
   signTransactionMessageWithSigners,
@@ -41,8 +40,12 @@ import {
 
 export async function createSolanaSettlement(cfg: SettlementConfig): Promise<Settlement> {
   const rpc = createSolanaRpc(cfg.rpcUrl);
-  const rpcSubscriptions = createSolanaRpcSubscriptions(cfg.rpcSubscriptionsUrl);
-  const sendAndConfirm = sendAndConfirmTransactionFactory({ rpc, rpcSubscriptions });
+  // Deliberately no WebSocket. sendAndConfirmTransactionFactory confirms over an RPC subscription, and a
+  // long-lived server holding one open grew to ~879MB and was OOM-killed on every charge (Fly, 2026-11-28);
+  // the same code in a one-shot script peaked at 45MB, so it is the held-open socket, not the transfer.
+  // Polling getSignatureStatuses is what statusOf already does, needs no second endpoint, and removes
+  // KOLO_RPC_WS_URL as a failure mode entirely.
+  const sendTransaction = sendTransactionWithoutConfirmingFactory({ rpc });
 
   const custody = await createKeyPairSignerFromBytes(cfg.custodySecretKey);
   const mint = address(assertBase58Address(cfg.usdcMint, 'usdcMint'));
@@ -111,13 +114,25 @@ export async function createSolanaSettlement(cfg: SettlementConfig): Promise<Set
     };
   }
 
+  /** Poll until the signature is final, or give up and report pending. Never reports a false failure. */
+  async function awaitStatus(signature: string, timeoutMs = 45_000): Promise<SettlementStatus> {
+    const deadline = Date.now() + timeoutMs;
+    for (;;) {
+      const status = await statusOf(signature).catch(() => 'pending' as SettlementStatus);
+      if (status !== 'pending') return status;
+      // Past the deadline the transaction may still land -- the blockhash outlives this loop -- so the
+      // honest answer is 'pending', and the caller must not refund on it.
+      if (Date.now() >= deadline) return 'pending';
+      await new Promise((r) => setTimeout(r, 1_000));
+    }
+  }
+
   async function submit(prepared: PreparedTransfer): Promise<PayDriverResult> {
     try {
-      await sendAndConfirm(prepared.wire as Parameters<typeof sendAndConfirm>[0], { commitment: 'confirmed' });
-      return { signature: prepared.signature, status: 'confirmed' };
+      await sendTransaction(prepared.wire as Parameters<typeof sendTransaction>[0], { commitment: 'confirmed' });
     } catch (cause) {
-      // A send that throws has NOT necessarily failed: it may have landed and the confirmation subscription
-      // dropped. Ask the chain before telling the caller anything.
+      // A send that throws has NOT necessarily failed: it may have landed and the response been lost.
+      // Ask the chain before telling the caller anything.
       const settled = await statusOf(prepared.signature).catch(() => 'pending' as SettlementStatus);
       if (settled === 'confirmed') return { signature: prepared.signature, status: 'confirmed' };
       if (settled === 'pending') return { signature: prepared.signature, status: 'pending' };
@@ -127,6 +142,7 @@ export async function createSolanaSettlement(cfg: SettlementConfig): Promise<Set
         cause,
       );
     }
+    return { signature: prepared.signature, status: await awaitStatus(prepared.signature) };
   }
 
   async function payDriver(req: PayDriverRequest): Promise<PayDriverResult> {
