@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import nacl from 'tweetnacl';
 import { fromBase58, fromBase64Url, toBase58, toBase64Url } from '../src/lib/encoding';
 import { formatNgn, formatUsdc, parseUsdc } from '../src/lib/money';
-import { createQr, parseQr, serializeQr, verifyQr } from '../src/lib/qr';
+import { QR_SKEW_MS, createQr, parseQr, serializeQr, verifyQr } from '../src/lib/qr';
 import { deviceAuthMessage, extractSignature } from '../src/lib/auth';
 import { utf8 } from '../src/lib/encoding';
 
@@ -32,8 +32,19 @@ test('money formatting', () => {
   assert.equal(formatUsdc('4750000'), '4.75');
   assert.equal(formatUsdc('0'), '0.00');
   assert.equal(formatUsdc('250000'), '0.25');
-  assert.equal(formatUsdc('1234567890'), '1,234.5678');
+  // 1234.56789 at maxDp=4 rounds up. Truncating gave '1,234.5678', understating the amount.
+  assert.equal(formatUsdc('1234567890'), '1,234.5679');
   assert.equal(formatUsdc('-500000'), '-0.50');
+  // Rounding carries into the whole part, and past the thousands separator.
+  assert.equal(formatUsdc('1999990'), '2.00');
+  assert.equal(formatUsdc('999999990'), '1,000.00');
+  // Exact halves round away from zero, symmetrically for negatives.
+  assert.equal(formatUsdc('50', { minDp: 2, maxDp: 4 }), '0.0001');
+  assert.equal(formatUsdc('-50', { minDp: 2, maxDp: 4 }), '-0.0001');
+  // maxDp is clamped to the mint's 6 decimals, and below minDp it has no effect.
+  assert.equal(formatUsdc('1234567', { maxDp: 9 }), '1.234567');
+  assert.equal(formatUsdc('1236000', { minDp: 2, maxDp: 2 }), '1.24');
+  assert.equal(formatNgn('-250000', 1500), '-₦375');
   assert.equal(formatNgn('250000', 1500), '₦375');
   assert.equal(formatNgn('4750000', 1500), '₦7,125');
   assert.equal(formatNgn('333333', 1500), '₦500');
@@ -65,10 +76,16 @@ test('QR: rejects expiry, tampering, wrong device, junk', () => {
   const s = setup();
   const now = 1_700_000_000_000;
   const { payload } = createQr({ wallet: s.walletAddress, keys: s.device, now, ttlMs: 120_000 });
-  assert.deepEqual(verifyQr(payload, { now: now + 120_000, registeredDeviceKey: s.deviceKey }), { ok: false, reason: 'expired' });
-  // tampered expiry (attacker extends validity) must break the signature
-  const extended = { ...payload, expiresAt: payload.expiresAt + 3_600_000 };
+  // exactly at expiry, with no skew allowance: rejected
+  assert.deepEqual(verifyQr(payload, { now: now + 120_000, registeredDeviceKey: s.deviceKey, skewMs: 0 }), { ok: false, reason: 'expired' });
+  // past the default skew tolerance: rejected too (the tolerance itself is covered in verify.test.ts)
+  assert.deepEqual(verifyQr(payload, { now: now + 120_000 + QR_SKEW_MS + 1, registeredDeviceKey: s.deviceKey }), { ok: false, reason: 'expired' });
+  // tampered expiry (attacker extends validity) must break the signature: expiresAt is signed
+  const extended = { ...payload, expiresAt: payload.expiresAt + 60_000 };
   assert.deepEqual(verifyQr(extended, { now, registeredDeviceKey: s.deviceKey }), { ok: false, reason: 'bad_signature' });
+  // extending it past the TTL ceiling is caught by the cheaper check first, before any signature work
+  const wildlyExtended = { ...payload, expiresAt: payload.expiresAt + 3_600_000 };
+  assert.deepEqual(verifyQr(wildlyExtended, { now, registeredDeviceKey: s.deviceKey }), { ok: false, reason: 'ttl_too_long' });
   // tampered wallet (attacker swaps in a richer wallet)
   const other = setup();
   const swapped = { ...payload, wallet: other.walletAddress };

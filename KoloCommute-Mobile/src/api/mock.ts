@@ -5,7 +5,7 @@
  * UI never presents demo data as an on-chain settlement.
  */
 import nacl from 'tweetnacl';
-import { fromBase58, fromBase64Url, utf8 } from '@/lib/encoding';
+import { verifyDeviceAuth } from '@/lib/auth';
 import { parseQr, verifyQr } from '@/lib/qr';
 import { toMinor } from '@/lib/money';
 import {
@@ -97,16 +97,18 @@ export class MockBackend implements Api {
 
   async registerDevice(req: RegisterDeviceRequest) {
     await sleep(this.latencyMs);
-    let ok = false;
-    try {
-      ok =
-        req.message.includes(req.wallet) &&
-        req.message.includes(req.deviceKey) &&
-        nacl.sign.detached.verify(utf8(req.message), fromBase64Url(req.signature), fromBase58(req.wallet));
-    } catch {
-      ok = false;
+    // The reference check lives in lib/auth.ts so the real backend runs exactly this: canonical message,
+    // fields matching the request, a recent issuedAt, and a real wallet signature.
+    const v = verifyDeviceAuth(req, { now: Date.now() });
+    if (!v.ok) {
+      throw new ApiError(
+        v.reason === 'stale' ? 'stale_request' : 'bad_signature',
+        v.reason === 'stale'
+          ? 'This link request has expired. Open the app again to retry.'
+          : 'The wallet signature could not be verified.',
+        401,
+      );
     }
-    if (!ok) throw new ApiError('bad_signature', 'The wallet signature could not be verified.', 401);
     this.devices.set(req.wallet, req.deviceKey);
     if (!this.balances.has(req.wallet)) this.balances.set(req.wallet, 0n);
     return { wallet: req.wallet, registeredAt: new Date().toISOString() };
@@ -155,11 +157,14 @@ export class MockBackend implements Api {
     const v = verifyQr(payload, { now: Date.now(), registeredDeviceKey: registered });
     if (!v.ok) return fail(v.reason === 'expired' ? 'qr_expired' : 'qr_invalid');
     if (this.seenNonces.has(payload.nonce)) return fail('qr_replayed');
-    this.seenNonces.add(payload.nonce);
 
     const fare = toMinor(route.fare);
     const balance = this.balances.get(payload.wallet) ?? 0n;
     if (balance < fare) return fail('insufficient_balance');
+    // Contract step 3: the nonce is consumed atomically WITH the debit, never before it. A rejected charge
+    // has to leave the rider's QR usable, or topping up and re-showing the same code reads as a replay.
+    // Backend equivalent: INSERT INTO nonces(nonce) -- UNIQUE -- inside the same transaction as the debit.
+    this.seenNonces.add(payload.nonce);
     this.balances.set(payload.wallet, balance - fare);
 
     const rec: Rec = {

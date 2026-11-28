@@ -10,6 +10,7 @@ import { Screen } from '@/components/Screen';
 import { txTitle } from '@/components/TxRow';
 import { useTransaction } from '@/hooks/queries';
 import { explorerTxUrl } from '@/lib/config';
+import { proofOf } from '@/lib/proof';
 import { shortAddress } from '@/lib/format';
 import { useSession } from '@/state/session';
 import { failureMessage } from '@/api';
@@ -22,6 +23,8 @@ export default function Receipt() {
   const wallet = useSession((s) => s.wallet);
   const q = useTransaction(id, wallet?.address);
   const tx = q.data;
+  // A single tested rule decides this; never re-derive it inline (see src/lib/proof.ts).
+  const proof = proofOf(tx ?? {});
 
   const tone = !tx
     ? { bg: color.paper, fg: color.ink, label: '' }
@@ -71,17 +74,17 @@ export default function Receipt() {
 
           <View style={styles.proof}>
             <AppText variant="heading">Proof of payment</AppText>
-            {tx.simulated ? (
+            {proof.kind === 'simulated' ? (
               <Notice
                 title="Simulated payment"
                 body="This is demo data. It has no record on Solana, so there is nothing to verify on an explorer."
               />
-            ) : tx.signature ? (
+            ) : proof.kind === 'signature' ? (
               <>
                 <View style={styles.card}>
-                  <DetailRow label="Signature" value={shortAddress(tx.signature, 8, 8)} copy={tx.signature} />
+                  <DetailRow label="Signature" value={shortAddress(proof.signature, 8, 8)} copy={proof.signature} />
                 </View>
-                <Button label="View on Solana Explorer" icon="external" onPress={() => void Linking.openURL(explorerTxUrl(tx.signature!))} />
+                <Button label="View on Solana Explorer" icon="external" onPress={() => void Linking.openURL(explorerTxUrl(proof.signature))} />
               </>
             ) : (
               <Notice title="Proof appears after settlement" body="The Solana transaction signature shows up here once the payment settles." />

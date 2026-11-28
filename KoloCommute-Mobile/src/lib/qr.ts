@@ -11,11 +11,29 @@
  * wallet = base58, deviceKey / nonce / signature = base64url, expiresAtMs = unix ms.
  * The backend MUST: verify the signature against the device key registered for that wallet, reject expired
  * payloads, and reject a nonce it has already seen (replay). This module is also used by the mock backend.
+ *
+ * On clocks. `expiresAt` is minted by the rider's phone and checked against the server's clock, so the two
+ * disagree in the field. `verifyQr` therefore takes two bounds instead of one:
+ *   - `skewMs` forgives a phone running slightly slow, whose tickets would otherwise be born expired.
+ *   - `maxTtlMs` caps how far ahead `expiresAt` may sit, so a phone running fast (or a tampered client)
+ *     cannot mint a ticket that stays valid for hours. The short window is the security property, and it
+ *     has to be enforced by the verifier, not trusted to an honest client.
+ * A phone whose clock is wrong by more than `skewMs` still fails, which is correct: it cannot prove
+ * freshness. Surface that to the rider as "check your phone's date and time" rather than a generic error.
  */
 import nacl from 'tweetnacl';
 import { fromBase64Url, toBase64Url, utf8 } from './encoding';
 
 export const QR_PREFIX = 'kolo1';
+
+/** Tolerance on the expiry edge, for a rider's phone running behind the server. */
+export const QR_SKEW_MS = 30_000;
+
+/**
+ * Hard ceiling on `expiresAt - now`. The honest client mints `config.qrTtlMs` (120 s); this ceiling exists
+ * only to bound a client whose clock runs fast or which was tampered with.
+ */
+export const QR_MAX_TTL_MS = 300_000;
 
 export type QrPayload = {
   wallet: string;
@@ -68,12 +86,23 @@ export function parseQr(text: string): ParseResult {
   return { ok: true, payload: { wallet, deviceKey, nonce, expiresAt, signature } };
 }
 
-export type VerifyResult = { ok: true } | { ok: false; reason: 'expired' | 'bad_signature' | 'wrong_device' };
+export type VerifyReason = 'expired' | 'bad_signature' | 'wrong_device' | 'ttl_too_long';
+export type VerifyResult = { ok: true } | { ok: false; reason: VerifyReason };
 
-/** `registeredDeviceKey` is what the backend has on file for `payload.wallet`. */
-export function verifyQr(payload: QrPayload, opts: { now: number; registeredDeviceKey: string }): VerifyResult {
+/**
+ * `registeredDeviceKey` is what the backend has on file for `payload.wallet`.
+ * `now` is the server's clock; `skewMs` and `maxTtlMs` default to QR_SKEW_MS / QR_MAX_TTL_MS (see above).
+ */
+export function verifyQr(
+  payload: QrPayload,
+  opts: { now: number; registeredDeviceKey: string; skewMs?: number; maxTtlMs?: number },
+): VerifyResult {
+  const skewMs = opts.skewMs ?? QR_SKEW_MS;
+  const maxTtlMs = opts.maxTtlMs ?? QR_MAX_TTL_MS;
   if (payload.deviceKey !== opts.registeredDeviceKey) return { ok: false, reason: 'wrong_device' };
-  if (opts.now >= payload.expiresAt) return { ok: false, reason: 'expired' };
+  // Checked before expiry: an over-long window is a tampered or badly-skewed client, not a stale ticket.
+  if (payload.expiresAt - opts.now > maxTtlMs + skewMs) return { ok: false, reason: 'ttl_too_long' };
+  if (opts.now >= payload.expiresAt + skewMs) return { ok: false, reason: 'expired' };
   try {
     const valid = nacl.sign.detached.verify(
       utf8(signingString(payload)),
