@@ -27,7 +27,12 @@ async function main() {
     console.log('settlement: FAKE -- receipts are flagged simulated and carry no explorer link');
   }
 
-  createApp(new Service(db, settlement), { allowDevEndpoints: process.env.KOLO_DEV_ENDPOINTS === '1' }).listen(port, () => {
+  const apiKey = process.env.KOLO_API_KEY;
+  const devEndpoints = process.env.KOLO_DEV_ENDPOINTS === '1';
+  if (!apiKey) console.warn('warning: KOLO_API_KEY is unset, so every endpoint is open. Fine locally, not on a public URL.');
+  if (devEndpoints) console.warn('warning: dev endpoints are ON. /v1/dev/topup can credit any pass -- never enable this in production.');
+
+  createApp(new Service(db, settlement), { allowDevEndpoints: devEndpoints, ...(apiKey ? { apiKey } : {}) }).listen(port, () => {
     console.log(`kolocommute api on http://localhost:${port}`);
   });
 }

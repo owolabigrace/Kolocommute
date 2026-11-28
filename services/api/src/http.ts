@@ -4,6 +4,7 @@
  */
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { HttpError, type Service } from './service.js';
+import { makeAuthGate, makeRateLimiter } from './guard.js';
 
 const MAX_BODY = 16 * 1024; // an authorization is ~270 bytes; anything near this is abuse
 
@@ -31,7 +32,9 @@ function send(res: ServerResponse, status: number, body: unknown) {
 
 const str = (v: unknown): string => (typeof v === 'string' ? v : '');
 
-export function createApp(svc: Service, opts: { allowDevEndpoints?: boolean } = {}) {
+export function createApp(svc: Service, opts: { allowDevEndpoints?: boolean; apiKey?: string } = {}) {
+  const requireKey = makeAuthGate(opts.apiKey);
+  const rateLimit = makeRateLimiter();
   return createServer((req, res) => {
     void handle(req, res).catch((err) => {
       if (err instanceof HttpError) {
@@ -50,7 +53,11 @@ export function createApp(svc: Service, opts: { allowDevEndpoints?: boolean } = 
     const seg = path.split('/').filter(Boolean);
     const m = req.method ?? 'GET';
 
+    // /health stays open and unmetered so the platform's checks never trip the limiter or the key.
     if (m === 'GET' && path === '/health') return send(res, 200, { ok: true });
+
+    rateLimit(req);
+    requireKey(req);
 
     // POST /v1/devices
     if (m === 'POST' && path === '/v1/devices') {
