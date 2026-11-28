@@ -7,7 +7,7 @@ import { Service } from '../src/service.js';
 import { createApp } from '../src/http.js';
 import { createFakeSettlement } from '../../../packages/settlement/src/fake.js';
 
-async function serve(opts: { apiKey?: string; allowDevEndpoints?: boolean } = {}) {
+async function serve(opts: { apiKey?: string; allowDevEndpoints?: boolean; topupKey?: string } = {}) {
   const svc = new Service(openDb(':memory:'), createFakeSettlement({}));
   const app = createApp(svc, opts);
   await new Promise<void>((r) => app.listen(0, r));
@@ -63,6 +63,24 @@ test('a burst from one caller is rate limited rather than served', async () => {
     }
     // Wallet addresses are public on chain, so unmetered reads would let anyone walk a rider's history.
     assert.ok(limited > 0, 'expected the limiter to refuse part of an 80-request burst');
+  } finally {
+    await s.close();
+  }
+});
+
+test('the top-up endpoint needs the operator key, which never ships in the app', async () => {
+  const s = await serve({ topupKey: 'operator-only' });
+  try {
+    const post = (headers: Record<string, string>) =>
+      fetch(`${s.url}/v1/dev/topup`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', ...headers },
+        body: JSON.stringify({ wallet: 'FakeWallet1111111111111111111111111111111', amount: '1000' }),
+      });
+    // The app's bearer key is extractable from the APK, so it must not be sufficient to mint balance.
+    assert.equal((await post({})).status, 404);
+    assert.equal((await post({ 'x-topup-key': 'guess' })).status, 404, 'a wrong key must look like absence');
+    assert.equal((await post({ 'x-topup-key': 'operator-only' })).status, 200);
   } finally {
     await s.close();
   }

@@ -3,6 +3,7 @@
  * Every route is explicit; anything unmatched is a 404 rather than a surprise.
  */
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
+import { timingSafeEqual } from 'node:crypto';
 import { HttpError, type Service } from './service.js';
 import { makeAuthGate, makeRateLimiter } from './guard.js';
 
@@ -32,7 +33,7 @@ function send(res: ServerResponse, status: number, body: unknown) {
 
 const str = (v: unknown): string => (typeof v === 'string' ? v : '');
 
-export function createApp(svc: Service, opts: { allowDevEndpoints?: boolean; apiKey?: string } = {}) {
+export function createApp(svc: Service, opts: { allowDevEndpoints?: boolean; apiKey?: string; topupKey?: string } = {}) {
   const requireKey = makeAuthGate(opts.apiKey);
   const rateLimit = makeRateLimiter();
   return createServer((req, res) => {
@@ -104,8 +105,21 @@ export function createApp(svc: Service, opts: { allowDevEndpoints?: boolean; api
       return send(res, 200, svc.getDriverToday(seg[2]));
     }
 
-    // Demo only, and off unless explicitly enabled: stands in for a LI.FI top-up landing.
-    if (m === 'POST' && path === '/v1/dev/topup' && opts.allowDevEndpoints) {
+    // Stands in for a LI.FI top-up landing, until that exists.
+    //
+    // This endpoint mints balance from nothing, so it is gated twice. The bearer key above is not enough
+    // on its own: that key ships inside the APK, so anyone who unzips the app would be able to credit
+    // themselves without limit. KOLO_TOPUP_KEY is a second secret that stays on the server and in the
+    // operator's hands, never in a build. Locally, KOLO_DEV_ENDPOINTS=1 enables it with no second key.
+    if (m === 'POST' && path === '/v1/dev/topup' && (opts.allowDevEndpoints || opts.topupKey)) {
+      if (opts.topupKey) {
+        const given = str(req.headers['x-topup-key']);
+        const a = Buffer.from(given, 'utf8');
+        const b2 = Buffer.from(opts.topupKey, 'utf8');
+        if (a.length !== b2.length || !timingSafeEqual(a, b2)) {
+          throw new HttpError(404, 'not_found', 'No such endpoint.'); // 404, not 403: do not advertise it
+        }
+      }
       const b = (await readJson(req)) as Record<string, unknown>;
       const amount = BigInt(str(b.amount) || '0');
       if (amount <= 0n) throw new HttpError(400, 'bad_amount', 'amount must be a positive minor-unit string.');

@@ -88,6 +88,30 @@ The token still comes from a mint we created, not Circle's USDC; see `packages/s
 - **Settlement runs inline** with the request. A slow confirmation holds the HTTP response open. A queue is
   the right answer once there is more than one bus.
 
+## Live
+
+Deployed 2026-11-28: **https://kolocommute-api.fly.dev** (jnb, 1 machine, 1GB volume).
+A fare charged through it settled on devnet —
+[`64B67HiN…`](https://explorer.solana.com/tx/64B67HiNyHJv5NGNdTCK4Vn1bcbNNfHsub1c4n9zAJTMwbKckaNra1Z27M2uazDqtJwcgB2HGP26kqLRYnLRSzm4?cluster=devnet).
+
+## Funding a pass before the LI.FI page exists
+
+Nothing else can credit a pass yet, so without this the demo stops after linking a phone. `/v1/dev/topup`
+is gated **twice**: the app's bearer key, plus `X-Topup-Key`, an operator secret that is deliberately not
+built into the APK. The bearer key is extractable from the app, so on its own it would let anyone mint
+themselves unlimited balance. A wrong or missing operator key returns 404 rather than 403, so the endpoint
+does not advertise itself.
+
+```sh
+curl -X POST https://kolocommute-api.fly.dev/v1/dev/topup \
+  -H "Authorization: Bearer $KOLO_API_KEY" \
+  -H "X-Topup-Key: $KOLO_TOPUP_KEY" \
+  -H 'content-type: application/json' \
+  -d '{"wallet":"<rider wallet>","amount":"5000000"}'
+```
+
+Remove `KOLO_TOPUP_KEY` from the Fly secrets the moment real money is involved.
+
 ## Deploying to Fly
 
 `Dockerfile`, `.dockerignore` and `fly.toml` live at the **repo root**, not here: the service imports the

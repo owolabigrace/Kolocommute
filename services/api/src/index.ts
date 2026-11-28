@@ -30,9 +30,11 @@ async function main() {
   const apiKey = process.env.KOLO_API_KEY;
   const devEndpoints = process.env.KOLO_DEV_ENDPOINTS === '1';
   if (!apiKey) console.warn('warning: KOLO_API_KEY is unset, so every endpoint is open. Fine locally, not on a public URL.');
-  if (devEndpoints) console.warn('warning: dev endpoints are ON. /v1/dev/topup can credit any pass -- never enable this in production.');
+  const topupKey = process.env.KOLO_TOPUP_KEY;
+  if (devEndpoints) console.warn('warning: KOLO_DEV_ENDPOINTS=1 -- /v1/dev/topup is open to any caller holding the api key. Local use only.');
+  if (topupKey) console.log('top-up endpoint enabled, and requires the operator key (X-Topup-Key).');
 
-  const app = createApp(new Service(db, settlement), { allowDevEndpoints: devEndpoints, ...(apiKey ? { apiKey } : {}) });
+  const app = createApp(new Service(db, settlement), { allowDevEndpoints: devEndpoints, ...(apiKey ? { apiKey } : {}), ...(topupKey ? { topupKey } : {}) });
   app.listen(port, () => {
     console.log(`kolocommute api on http://localhost:${port}`);
   });

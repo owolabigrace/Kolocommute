@@ -12,11 +12,13 @@ import { createSticker, parseSticker } from '../../../KoloCommute-Mobile/src/lib
 import { toBase58, toBase64Url } from '../../../KoloCommute-Mobile/src/lib/encoding.js';
 
 const BASE = process.env.KOLO_API ?? 'http://localhost:8799';
+const KEY = process.env.KOLO_API_KEY ?? '';
+const TOPUP_KEY = process.env.KOLO_TOPUP_KEY ?? '';
 
 async function call(method: string, path: string, body?: unknown, headers: Record<string, string> = {}) {
   const res = await fetch(`${BASE}${path}`, {
     method,
-    headers: { 'content-type': 'application/json', ...headers },
+    headers: { 'content-type': 'application/json', ...(KEY ? { authorization: `Bearer ${KEY}` } : {}), ...headers },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   });
   const json = await res.json().catch(() => ({}));
@@ -43,7 +45,8 @@ async function main() {
   console.log(`linked          ${address}`);
 
   // 2. Money arrives (stands in for a LI.FI top-up).
-  await call('POST', '/v1/dev/topup', { wallet: address, amount: '5000000' });
+  // The operator key is separate from the app's bearer key on purpose: it is never built into the APK.
+  await call('POST', '/v1/dev/topup', { wallet: address, amount: '5000000' }, TOPUP_KEY ? { 'x-topup-key': TOPUP_KEY } : {});
   console.log(`balance         ${(await call('GET', `/v1/passes/${address}`)).balance}`);
 
   // 3. The rider scans the driver's door sticker.
@@ -73,7 +76,7 @@ async function main() {
 
   const replay = await fetch(`${BASE}/v1/charges`, {
     method: 'POST',
-    headers: { 'content-type': 'application/json', 'Idempotency-Key': 'a-different-key' },
+    headers: { 'content-type': 'application/json', 'Idempotency-Key': 'a-different-key', ...(KEY ? { authorization: `Bearer ${KEY}` } : {}) },
     body: JSON.stringify({ authorization: text }),
   });
   const replayBody = (await replay.json()) as { error?: { reason?: string } };
