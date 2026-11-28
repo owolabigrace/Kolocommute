@@ -1,25 +1,32 @@
 /**
- * Rider QR payloads.
+ * Payment authorizations.
  *
- * The rider's phone holds a device key (ed25519). At onboarding the rider's *wallet* signs a message that
- * authorizes that device key to spend from the pass (see lib/auth.ts). After that, every QR is signed by the
- * device key: no wallet round-trip while boarding, and a screenshot of an old QR is useless once it expires.
+ * The driver prints a static sticker (lib/sticker.ts). The rider scans it, confirms, and the rider's phone
+ * signs ONE payment authorization. The rider's phone holds a device key (ed25519); at onboarding the rider's
+ * *wallet* signs a message that authorizes that device key to spend from the pass (lib/auth.ts). After that,
+ * each payment is signed by the device key: no wallet round-trip at the door.
  *
- *   kolo1.<wallet>.<deviceKey>.<nonce>.<expiresAtMs>.<signature>
- *   signature = ed25519(deviceSecret, utf8("kolo1|<wallet>|<deviceKey>|<nonce>|<expiresAtMs>"))
+ *   kolo2.<wallet>.<deviceKey>.<driver>.<routeId>.<nonce>.<expiresAtMs>.<signature>
+ *   signature = ed25519(deviceSecret, utf8("kolo2|<wallet>|<deviceKey>|<driver>|<routeId>|<nonce>|<expiresAtMs>"))
  *
- * wallet = base58, deviceKey / nonce / signature = base64url, expiresAtMs = unix ms.
+ * wallet / driver = base58, deviceKey / nonce / signature = base64url, routeId = [a-z0-9-]+, expiresAtMs = unix ms.
+ * Binding driver and route into the signature means an authorization can only pay that driver for that route.
  * The backend MUST: verify the signature against the device key registered for that wallet, reject expired
- * payloads, and reject a nonce it has already seen (replay). This module is also used by the mock backend.
+ * payloads, reject a nonce it has already seen (replay), and derive the fare from the route itself.
+ * This module is also used by the mock backend.
  */
 import nacl from 'tweetnacl';
 import { fromBase64Url, toBase64Url, utf8 } from './encoding';
 
-export const QR_PREFIX = 'kolo1';
+export const WALLET_RE = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
+export const ROUTE_ID_RE = /^[a-z0-9-]{1,40}$/;
+export const QR_PREFIX = 'kolo2';
 
 export type QrPayload = {
   wallet: string;
   deviceKey: string;
+  driver: string;
+  routeId: string;
   nonce: string;
   expiresAt: number;
   signature: string;
@@ -27,12 +34,14 @@ export type QrPayload = {
 
 export type DeviceKeys = { publicKey: Uint8Array; secretKey: Uint8Array };
 
-export function signingString(p: Pick<QrPayload, 'wallet' | 'deviceKey' | 'nonce' | 'expiresAt'>): string {
-  return `${QR_PREFIX}|${p.wallet}|${p.deviceKey}|${p.nonce}|${p.expiresAt}`;
+export function signingString(p: Pick<QrPayload, 'wallet' | 'deviceKey' | 'driver' | 'routeId' | 'nonce' | 'expiresAt'>): string {
+  return `${QR_PREFIX}|${p.wallet}|${p.deviceKey}|${p.driver}|${p.routeId}|${p.nonce}|${p.expiresAt}`;
 }
 
 export function createQr(args: {
   wallet: string;
+  driver: string;
+  routeId: string;
   keys: DeviceKeys;
   now: number;
   ttlMs: number;
@@ -42,6 +51,8 @@ export function createQr(args: {
   const base = {
     wallet: args.wallet,
     deviceKey: toBase64Url(args.keys.publicKey),
+    driver: args.driver,
+    routeId: args.routeId,
     nonce: toBase64Url(nonceBytes),
     expiresAt: args.now + args.ttlMs,
   };
@@ -51,7 +62,7 @@ export function createQr(args: {
 }
 
 export function serializeQr(p: QrPayload): string {
-  return [QR_PREFIX, p.wallet, p.deviceKey, p.nonce, String(p.expiresAt), p.signature].join('.');
+  return [QR_PREFIX, p.wallet, p.deviceKey, p.driver, p.routeId, p.nonce, String(p.expiresAt), p.signature].join('.');
 }
 
 export type ParseResult = { ok: true; payload: QrPayload } | { ok: false; reason: 'not_kolocommute' | 'malformed' };
@@ -59,13 +70,14 @@ export type ParseResult = { ok: true; payload: QrPayload } | { ok: false; reason
 export function parseQr(text: string): ParseResult {
   const parts = text.trim().split('.');
   if (parts[0] !== QR_PREFIX) return { ok: false, reason: 'not_kolocommute' };
-  if (parts.length !== 6) return { ok: false, reason: 'malformed' };
-  const [, wallet, deviceKey, nonce, exp, signature] = parts as [string, string, string, string, string, string];
+  if (parts.length !== 8) return { ok: false, reason: 'malformed' };
+  const [, wallet, deviceKey, driver, routeId, nonce, exp, signature] = parts as [string, string, string, string, string, string, string, string];
   const expiresAt = Number(exp);
-  if (!/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(wallet)) return { ok: false, reason: 'malformed' };
+  if (!WALLET_RE.test(wallet) || !WALLET_RE.test(driver)) return { ok: false, reason: 'malformed' };
+  if (!ROUTE_ID_RE.test(routeId)) return { ok: false, reason: 'malformed' };
   if (!Number.isSafeInteger(expiresAt) || expiresAt <= 0) return { ok: false, reason: 'malformed' };
   for (const part of [deviceKey, nonce, signature]) if (!/^[A-Za-z0-9_-]+$/.test(part)) return { ok: false, reason: 'malformed' };
-  return { ok: true, payload: { wallet, deviceKey, nonce, expiresAt, signature } };
+  return { ok: true, payload: { wallet, deviceKey, driver, routeId, nonce, expiresAt, signature } };
 }
 
 export type VerifyResult = { ok: true } | { ok: false; reason: 'expired' | 'bad_signature' | 'wrong_device' };
