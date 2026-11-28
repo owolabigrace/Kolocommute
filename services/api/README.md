@@ -87,3 +87,46 @@ The token still comes from a mint we created, not Circle's USDC; see `packages/s
   demo on a local network, not fine on the public internet.
 - **Settlement runs inline** with the request. A slow confirmation holds the HTTP response open. A queue is
   the right answer once there is more than one bus.
+
+## Deploying to Fly
+
+`Dockerfile`, `.dockerignore` and `fly.toml` live at the **repo root**, not here: the service imports the
+mobile app's `src/lib` and the settlement package, so the build context spans all three directories.
+
+Built and run locally on 2026-11-28 — full charge flow through the container, and the ledger survived a
+restart on a mounted volume.
+
+```sh
+fly launch --no-deploy                                  # accepts the existing fly.toml
+fly volumes create kolo_data --region jnb --size 1      # without this the ledger dies on every deploy
+fly secrets set \
+  KOLO_API_KEY="$(openssl rand -hex 24)" \
+  KOLO_CUSTODY_SECRET_KEY="<base64 from packages/settlement/.env>" \
+  KOLO_USDC_MINT="<mint address>" \
+  KOLO_RPC_URL="<rpc url>" \
+  KOLO_RPC_WS_URL="<wss url>"
+fly deploy
+curl https://<app>.fly.dev/health                       # {"ok":true}
+```
+
+Then point the app at it, in `eas.json`'s `preview` profile:
+
+| Key | Value |
+|---|---|
+| `EXPO_PUBLIC_API_URL` | `https://<app>.fly.dev` |
+| `EXPO_PUBLIC_API_KEY` | the same value as `KOLO_API_KEY` |
+| `EXPO_PUBLIC_SOLANA_CLUSTER` | `devnet` — already set |
+
+These are inlined by Metro at build time, so **the backend has to exist before the APK is built**.
+
+### Things that will bite
+
+- **`KOLO_DEV_ENDPOINTS` must never be set on Fly.** `/v1/dev/topup` credits any pass any amount. It is
+  absent from `fly.toml` on purpose.
+- **The volume is not optional.** SQLite is a file; no volume means a silent empty ledger after each deploy.
+- **HTTPS is not optional either.** `app.json` sets no `usesCleartextTraffic`, so Android refuses plain
+  HTTP in a release build. `force_https` is on.
+- **Single instance only.** SQLite does not survive two machines writing to one volume. Do not scale out
+  without moving to Postgres first.
+- **The custody key is a Fly secret**, never a committed file. `packages/settlement/.env` is gitignored and
+  must stay that way.

@@ -21,7 +21,12 @@ async function request<T>(method: 'GET' | 'POST', path: string, body?: unknown, 
   try {
     const res = await fetch(`${config.apiUrl}${path}`, {
       method,
-      headers: { Accept: 'application/json', ...(body ? { 'Content-Type': 'application/json' } : {}), ...headers },
+      headers: {
+        Accept: 'application/json',
+        ...(body ? { 'Content-Type': 'application/json' } : {}),
+        ...(config.apiKey ? { Authorization: `Bearer ${config.apiKey}` } : {}),
+        ...headers,
+      },
       body: body ? JSON.stringify(body) : undefined,
       signal: controller.signal,
     });

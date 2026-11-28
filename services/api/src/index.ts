@@ -32,9 +32,32 @@ async function main() {
   if (!apiKey) console.warn('warning: KOLO_API_KEY is unset, so every endpoint is open. Fine locally, not on a public URL.');
   if (devEndpoints) console.warn('warning: dev endpoints are ON. /v1/dev/topup can credit any pass -- never enable this in production.');
 
-  createApp(new Service(db, settlement), { allowDevEndpoints: devEndpoints, ...(apiKey ? { apiKey } : {}) }).listen(port, () => {
+  const app = createApp(new Service(db, settlement), { allowDevEndpoints: devEndpoints, ...(apiKey ? { apiKey } : {}) });
+  app.listen(port, () => {
     console.log(`kolocommute api on http://localhost:${port}`);
   });
+
+  // Fly sends SIGTERM on every deploy and machine stop. Without this the process is killed mid-flight:
+  // in-flight charges are cut off, and the WAL is left for the next start to recover instead of being
+  // checkpointed into the database file. Closing the database runs that checkpoint.
+  let closing = false;
+  for (const signal of ['SIGTERM', 'SIGINT'] as const) {
+    process.on(signal, () => {
+      if (closing) return; // a second signal during shutdown should not re-enter this
+      closing = true;
+      console.log(`${signal} received, draining…`);
+      app.close(() => {
+        try {
+          db.close();
+        } catch (err) {
+          console.error('closing the database failed:', err);
+        }
+        process.exit(0);
+      });
+      // Don't hang forever on a stuck connection; Fly will SIGKILL us shortly anyway.
+      setTimeout(() => process.exit(0), 10_000).unref();
+    });
+  }
 }
 
 main().catch((err) => {

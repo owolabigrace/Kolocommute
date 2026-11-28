@@ -13,6 +13,8 @@
       "env": {
         "EXPO_PUBLIC_API_MODE": "live",
         "EXPO_PUBLIC_API_URL": "https://REPLACE-WITH-BACKEND-URL",
+        "EXPO_PUBLIC_API_KEY": "REPLACE-WITH-API-KEY",
+        "EXPO_PUBLIC_SOLANA_CLUSTER": "devnet",
         "EXPO_PUBLIC_FUNDING_URL": "https://REPLACE-WITH-FUNDING-PAGE/fund",
         "EXPO_PUBLIC_DAPP_URI": "https://REPLACE-WITH-DAPP-URL"
       }

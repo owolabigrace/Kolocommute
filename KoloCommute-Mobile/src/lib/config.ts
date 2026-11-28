@@ -9,6 +9,12 @@ const rawMode = process.env.EXPO_PUBLIC_API_MODE;
 export const config = {
   apiMode: (rawMode === 'live' ? 'live' : 'mock') as ApiMode,
   apiUrl: (process.env.EXPO_PUBLIC_API_URL ?? '').replace(/\/+$/, ''),
+  /**
+   * Sent as a bearer token on every live request. Not a secret in any real sense -- it is inlined into
+   * the APK and anyone who unzips it has it. It keeps casual scrapers off a public backend; it is not
+   * authentication. See services/api/src/guard.ts.
+   */
+  apiKey: process.env.EXPO_PUBLIC_API_KEY ?? '',
   fundingUrl: process.env.EXPO_PUBLIC_FUNDING_URL ?? '',
   dappUri: process.env.EXPO_PUBLIC_DAPP_URI ?? 'https://kolocommute.app',
   cluster: (process.env.EXPO_PUBLIC_SOLANA_CLUSTER === 'devnet' ? 'devnet' : 'mainnet-beta') as

@@ -1,0 +1,38 @@
+# Deploy: fly launch --no-deploy  (accepts this file), then set secrets, then fly deploy.
+# See services/api/README.md -- the secrets step is not optional, and one of them keeps the service private.
+app = "kolocommute-api"
+primary_region = "jnb"          # Johannesburg: Fly's closest region to Lagos
+
+[build]
+  dockerfile = "Dockerfile"
+
+[env]
+  PORT = "8787"
+  KOLO_DB = "/data/kolo.sqlite"
+  KOLO_SETTLEMENT = "solana"
+  # KOLO_DEV_ENDPOINTS is deliberately absent. Setting it to "1" exposes /v1/dev/topup, which credits any
+  # pass any amount. That is free money on a public URL; it must never be set here.
+
+# SQLite is a file, so this service is single-instance by construction. The volume is what makes the
+# database survive a redeploy; without it every deploy silently starts from an empty ledger.
+[[mounts]]
+  source = "kolo_data"
+  destination = "/data"
+
+[http_service]
+  internal_port = 8787
+  force_https = true            # the app has no usesCleartextTraffic, so Android refuses plain HTTP
+  auto_start_machines = true
+  auto_stop_machines = false    # a cold start mid-demo is not worth the saving
+  min_machines_running = 1
+
+  [[http_service.checks]]
+    grace_period = "10s"
+    interval = "30s"
+    method = "GET"
+    path = "/health"
+    timeout = "5s"
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "512mb"

@@ -1,0 +1,14 @@
+**/node_modules
+**/.git
+**/.devnet
+**/.env
+**/.env.*
+**/*.sqlite
+**/*.sqlite-wal
+**/*.sqlite-shm
+**/*.log
+KoloCommute-Mobile/.expo
+KoloCommute-Mobile/android
+KoloCommute-Mobile/ios
+KoloCommute-Mobile/assets
+KoloCommute-Mobile/.export-android
