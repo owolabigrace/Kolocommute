@@ -46,30 +46,53 @@ On `ok`, store `wallet -> deviceKey` (one active key per wallet, or a set). Resp
 ### `GET /v1/routes`
 `200 { "items": [{ "id": "yaba-oshodi", "name": "Yaba to Oshodi", "fare": "300000" }] }`
 
-### `POST /v1/charges` (driver scans a rider)
-Headers: `Idempotency-Key: <same as body.idempotencyKey>`
+### `POST /v1/charges` (rider scans the driver's sticker)
+Headers: `Idempotency-Key: <the authorization's nonce>`
 ```json
-{ "qr": "kolo1.<wallet>.<deviceKey>.<nonce>.<expiresAtMs>.<sig>", "routeId": "yaba-oshodi",
-  "driverWallet": "<base58>", "idempotencyKey": "<qr nonce>" }
+{ "authorization": "kolo2.<wallet>.<deviceKey>.<driver>.<routeId>.<nonce>.<expiresAtMs>.<sig>",
+  "idempotencyKey": "<the same nonce>" }
 ```
-Server must, in order:
-1. Look up the route; fare comes **from the route**, never from the client.
-2. Parse the QR (`parseQr` in `src/lib/qr.ts`), find the device key registered for `qr.wallet`, then run `verifyQr(payload, { now, registeredDeviceKey })`. It checks the signature over `kolo1|wallet|deviceKey|nonce|expiresAt`, the device match, and two time bounds — `expiresAt` is minted by the rider's phone but checked against *your* clock, so one bound is not enough:
-   - `skewMs` (default `QR_SKEW_MS`, 30 s) forgives a phone running slightly behind, whose tickets would otherwise be born expired.
-   - `maxTtlMs` (default `QR_MAX_TTL_MS`, 300 s) caps how far ahead `expiresAt` may sit, so a phone running fast — or a tampered client — cannot mint a ticket that stays valid for hours. The short window *is* the security property: enforce it, never trust the client to.
+The driver displays a static sticker (`kolodrv1.<driver>.<routeId>`, `src/lib/sticker.ts`). The rider scans
+it, confirms, and their phone signs one authorization. **Nothing that decides who gets paid, or how much,
+travels outside the signature** — there is no `driverWallet` or `routeId` field to disagree with it, which is
+why the body carries only these two values.
 
-   Reasons are `wrong_device`, `ttl_too_long`, `expired` and `bad_signature`; map everything but `expired` to `qr_invalid`. A rider whose clock is wrong by more than `skewMs` cannot prove freshness and will keep failing, so it is worth surfacing that case as "check your phone's date and time" rather than a generic error.
-3. Reject a previously seen nonce (`qr_replayed`). Record the nonce **atomically with the debit, and never before it**: `INSERT INTO nonces(nonce)` under a `UNIQUE` constraint, inside the same transaction as the balance update. Consuming the nonce any earlier means an insufficient-balance rejection burns the rider's still-valid QR, so topping up and re-showing the same code wrongly reads as a replay. Covered by `tests/verify.test.ts`.
-4. Check balance, debit, start settlement to the driver, return the charge.
-5. Be idempotent on `Idempotency-Key`: a retry returns the same charge and never double-debits.
+Server must, in order:
+1. Return the existing charge if `Idempotency-Key` has been seen. Checked first, so a retry is never
+   mistaken for a replay at step 4.
+2. Parse the authorization (`parseQr` in `src/lib/qr.ts`), find the device key registered for its `wallet`,
+   then run `verifyQr(payload, { now, registeredDeviceKey })`. It checks the signature over
+   `kolo2|wallet|deviceKey|driver|routeId|nonce|expiresAt`, the device match, and two time bounds —
+   `expiresAt` is minted by the rider's phone but checked against *your* clock, so one bound is not enough:
+   - `skewMs` (default `QR_SKEW_MS`, 30 s) forgives a phone running slightly behind, whose authorizations
+     would otherwise be born expired.
+   - `maxTtlMs` (default `QR_MAX_TTL_MS`, 300 s) caps how far ahead `expiresAt` may sit, so a phone running
+     fast — or a tampered client — cannot mint one valid for hours. The short window *is* the security
+     property: enforce it, never trust the client to.
+
+   Reasons are `wrong_device`, `wrong_driver`, `wrong_route`, `ttl_too_long`, `expired` and `bad_signature`;
+   map everything but `expired` to `qr_invalid`. A rider whose clock is wrong by more than `skewMs` cannot
+   prove freshness and will keep failing, so surface that as "check your phone's date and time".
+3. Take the driver and route **from the verified payload**, and the fare **from the route**, never from the
+   client. An unknown route is `unknown_route`; an unregistered wallet is `unknown_pass`.
+4. Record the nonce **atomically with the debit, and never before it**: `INSERT INTO nonces(nonce)` under a
+   `UNIQUE` constraint, inside the same transaction as the balance update, and make the debit conditional
+   (`UPDATE passes SET balance = balance - ? WHERE wallet = ? AND balance >= ?`) so the check and the write
+   cannot race. Consuming the nonce any earlier means an insufficient-balance rejection burns the rider's
+   still-valid authorization, so topping up and retrying wrongly reads as a replay. A duplicate nonce is
+   `qr_replayed`.
+5. Settle to the driver in two phases — persist the signature from `prepare()` *before* broadcasting, so a
+   crash in between leaves something to reconcile. See `packages/settlement/README.md`.
 
 Response `200`:
 ```json
 { "id": "chg_…", "status": "pending|confirmed|failed", "amount": "300000",
   "routeId": "…", "routeName": "…", "passengerWallet": "…", "driverWallet": "…",
-  "createdAt": "<ISO>", "signature": "<when confirmed>", "failureReason": "…" }
+  "createdAt": "<ISO>", "signature": "<when settled>", "simulated": true, "failureReason": "…" }
 ```
 Rejections: `422` with `error.reason`. A rejected charge must not debit.
+
+**Implemented** in `services/api/` (`src/service.ts`), with these rules covered by `services/api/tests/api.test.ts`.
 
 ### `GET /v1/charges/:id`
 Same `Charge` shape. The driver app polls every 1.2 s while `pending` (gives up after ~48 s with a message pointing to the Today tab), so settle fast or keep status `pending` until final.

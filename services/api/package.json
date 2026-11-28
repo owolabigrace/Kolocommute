@@ -1,0 +1,22 @@
+{
+  "name": "@kolocommute/api",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "KoloCommute backend API: passes, charges, settlement. Implements docs/API_CONTRACT.md.",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "NODE_ENV=test tsx --test tests/*.test.ts",
+    "start": "tsx src/index.ts",
+    "dev": "tsx watch src/index.ts",
+    "smoke": "tsx scripts/smoke.ts"
+  },
+  "dependencies": {
+    "tweetnacl": "^1.0.3"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "tsx": "^4.23.15",
+    "typescript": "^5.9.3"
+  }
+}

@@ -1,0 +1,75 @@
+# @kolocommute/api
+
+The backend behind `docs/API_CONTRACT.md`. Passes, device links, charges, and settlement to the driver.
+
+```sh
+npm install
+KOLO_DEV_ENDPOINTS=1 npm start     # http://localhost:8787
+npm test                           # 9 tests, no server needed
+npm run smoke                      # drives a running server over HTTP with real signatures
+```
+
+Point the app at it with `EXPO_PUBLIC_API_URL=http://<your-ip>:8787` and `EXPO_PUBLIC_API_MODE=live`.
+The app's `src/api/live.ts` already matches these routes exactly; nothing in the app needs changing.
+
+## Why it looks like this
+
+**No framework and no database driver.** `node:http` and `node:sqlite` are both built in, so `npm install`
+pulls one runtime dependency (tweetnacl, for signature checks) and the deploy is "run node". For a service
+this size the framework would be the larger risk.
+
+**Verification is not reimplemented here.** `verifyDeviceAuth` and `verifyQr` are imported from the mobile
+app's `src/lib`, which is the same code the app and the mock backend run. One definition of what a valid
+authorization is, not three that drift. The contract says not to hand-roll these.
+
+**Money is INTEGER minor units.** Never a float, never a string in arithmetic position. The wire format is
+a decimal string; conversion happens at the edge.
+
+## The two rules that are easy to get wrong
+
+**The nonce is consumed with the debit, never before it.** Both happen inside one `BEGIN IMMEDIATE`
+transaction, and the debit is conditional:
+
+```sql
+INSERT INTO nonces(nonce, charge_id, seen_at) VALUES (?,?,?);           -- PRIMARY KEY = replay guard
+UPDATE passes SET balance = balance - ? WHERE wallet = ? AND balance >= ?;  -- check and write are one step
+```
+
+If the nonce were taken earlier, an insufficient-balance rejection would burn a still-valid authorization,
+and the rider topping up and retrying would look like a replay. The conditional `UPDATE` matters too: two
+concurrent charges cannot both read a sufficient balance and both succeed, because there is no read.
+
+**The signature is recorded before the transfer is broadcast.** `settlement.prepare()` signs locally and
+touches no network, so the signature is final while nothing can have landed yet. That is the moment to
+persist it. A crash after that leaves a charge that can be reconciled instead of a paid driver and no
+record of it. And a thrown send is not a failed send — the settlement module asks the chain before saying
+so and reports `pending` when it cannot tell, so a refund only ever follows a definite failure.
+
+## Settlement
+
+Defaults to the **fake** settlement: it enforces custody balances and amounts, moves nothing, and flags
+every result `simulated`, which the app's `proof.ts` turns into "no explorer link". Running without a chain
+is a supported mode, not a broken one.
+
+`KOLO_SETTLEMENT=solana` switches to the real path, which needs the settlement module's own environment —
+see `packages/settlement/README.md`. That path has not yet run against a cluster.
+
+## Environment
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `PORT` | `8787` | listen port |
+| `KOLO_DB` | `kolo.sqlite` | SQLite file; `:memory:` for throwaway runs |
+| `KOLO_SETTLEMENT` | fake | `solana` for the real chain path |
+| `KOLO_FAKE_CUSTODY` | `1000000000` | fake custody float, minor units |
+| `KOLO_DEV_ENDPOINTS` | off | `1` enables `POST /v1/dev/topup` |
+
+## Not done yet
+
+- **Routes are hardcoded** in `src/service.ts`. They belong in the database once someone owns them.
+- **Top-ups are a dev endpoint.** The real path is the LI.FI funding page crediting a pass; nothing here
+  watches for that yet, so `POST /v1/dev/topup` stands in and is off unless explicitly enabled.
+- **No auth on reads.** Any caller who knows a wallet address can read its pass and history. Fine for a
+  demo on a local network, not fine on the public internet.
+- **Settlement runs inline** with the request. A slow confirmation holds the HTTP response open. A queue is
+  the right answer once there is more than one bus.
