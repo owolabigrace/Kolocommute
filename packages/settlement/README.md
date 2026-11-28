@@ -127,7 +127,26 @@ program, the ATA derivation and `TransferChecked` behave identically, so this pr
 prove without depending on a second faucet. Point `KOLO_USDC_MINT` at the real devnet USDC once the path
 is known good.
 
-### Getting SOL
+### Fastest route: a local validator (no faucet, no waiting)
+
+Verified working on 2026-11-28. This proves every chain code path and costs nothing:
+
+```sh
+brew install solana
+solana-test-validator --ledger /tmp/kolo-ledger --reset --quiet &
+KOLO_RPC_URL=http://127.0.0.1:8899 KOLO_RPC_WS_URL=ws://127.0.0.1:8900 npm run setup:devnet
+npm run smoke
+```
+
+Airdrops still work against a local validator, which is the whole reason this route is open while every
+public cluster's faucet RPC is closed. What it cannot give you is a link anyone else can open, so `smoke`
+prints the bare signature and says so rather than a devnet URL that would not resolve.
+
+Note that `getTransaction` returns nothing on a default test validator -- it does not keep transaction
+history unless started with `--enable-rpc-transaction-history`. Use `getSignatureStatuses` to confirm a
+transaction landed, which is what `statusOf` does anyway.
+
+### Getting SOL on a public cluster
 
 The whole setup needs about **0.0041 SOL**: mint rent 1,066,800 lamports (82 bytes), each associated
 token account 1,488,440 (165 bytes, one for custody and one for the driver), plus fees. The script asks

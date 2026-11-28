@@ -20,6 +20,23 @@ import { hasVerifiableProof } from '../../../KoloCommute-Mobile/src/lib/proof.js
 
 const FARE = '300000'; // 0.30 at 6 decimals -- the Yaba to Oshodi fare
 
+/** Which chain the configured RPC points at. Guessed from the URL, which is all we have to go on. */
+function clusterOf(rpcUrl: string): 'localnet' | 'devnet' | 'testnet' | 'mainnet' {
+  if (/127\.0\.0\.1|localhost/.test(rpcUrl)) return 'localnet';
+  if (/devnet/.test(rpcUrl)) return 'devnet';
+  if (/testnet/.test(rpcUrl)) return 'testnet';
+  return 'mainnet';
+}
+
+function explorerUrl(rpcUrl: string, signature: string): string {
+  const cluster = clusterOf(rpcUrl);
+  if (cluster === 'localnet') {
+    return `(no public explorer: this settled on a local validator, so only this machine can resolve\n ${signature})`;
+  }
+  const q = cluster === 'mainnet' ? '' : `?cluster=${cluster}`;
+  return `https://explorer.solana.com/tx/${signature}${q}`;
+}
+
 async function main() {
   const cfg = settlementConfigFromEnv();
   const settlement = await createSolanaSettlement(cfg);
@@ -60,13 +77,15 @@ async function main() {
   const linkable = hasVerifiableProof(receipt);
   console.log(`\nproof           simulated=${result.simulated ?? false} explorerLink=${linkable}`);
 
-  const url = `https://explorer.solana.com/tx/${result.signature}?cluster=devnet`;
-  console.log(`\n${url}\n`);
+  // Be honest about which chain this was. A localnet signature is real, but no public explorer can
+  // resolve it, and printing a devnet link for it would be exactly the kind of plausible-looking proof
+  // that proof.ts exists to prevent.
+  console.log(`\n${explorerUrl(cfg.rpcUrl, result.signature)}\n`);
 
   if (result.status !== 'confirmed') throw new Error(`expected confirmed, got ${result.status}`);
   if (driverBal.value.amount !== FARE) throw new Error(`driver got ${driverBal.value.amount}, expected ${FARE}`);
   if (!linkable) throw new Error('a real settlement must be linkable on the explorer');
-  console.log('PASS -- one real fare settled on devnet.');
+  console.log(`PASS -- one real fare settled on ${clusterOf(cfg.rpcUrl)}.`);
 }
 
 main().catch((err) => {

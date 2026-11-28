@@ -52,7 +52,19 @@ every result `simulated`, which the app's `proof.ts` turns into "no explorer lin
 is a supported mode, not a broken one.
 
 `KOLO_SETTLEMENT=solana` switches to the real path, which needs the settlement module's own environment —
-see `packages/settlement/README.md`. That path has not yet run against a cluster.
+see `packages/settlement/README.md`. Verified end to end on 2026-11-28 against a local validator: a fare
+charged through this API moved real SPL tokens to the driver's associated token account, the receipt came
+back `simulated: false` with a base58 signature, and the ledger balanced. To repeat it:
+
+```sh
+solana-test-validator --ledger /tmp/kolo-ledger --reset --quiet &
+cd packages/settlement && KOLO_RPC_URL=http://127.0.0.1:8899 KOLO_RPC_WS_URL=ws://127.0.0.1:8900 npm run setup:devnet
+cd ../../services/api && set -a && . ../../packages/settlement/.env && set +a
+KOLO_SETTLEMENT=solana KOLO_DEV_ENDPOINTS=1 npm start
+```
+
+It has **not** run against a public cluster, so no receipt yet has a link anyone else can open. That is a
+funding problem, not a code problem.
 
 ## Environment
 
